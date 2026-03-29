@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>OpenRouter Chat Demo</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <aside class="hero-panel">
+        <p class="eyebrow">OpenRouter Local Chat</p>
+        <h1>Test model free của bạn như một chatbot đơn giản.</h1>
+        <p class="hero-copy">
+          Backend giữ API key trong <code>.env</code>. Frontend chỉ gửi message tới server nội bộ,
+          nên bạn có thể đổi model sau mà không phải sửa UI.
+        </p>
+        <div class="meta-card">
+          <span class="meta-label">Current model</span>
+          <strong id="modelName">Loading...</strong>
+        </div>
+      </aside>
+
+      <main class="chat-panel">
+        <div class="chat-header">
+          <div>
+            <p class="chat-title">Chat Playground</p>
+            <p class="chat-subtitle">OpenRouter-compatible, single-session UI</p>
+          </div>
+          <button id="resetButton" class="ghost-button" type="button">Clear chat</button>
+        </div>
+
+        <section id="messages" class="messages" aria-live="polite"></section>
+
+        <form id="chatForm" class="composer">
+          <label class="sr-only" for="promptInput">Your message</label>
+          <textarea
+            id="promptInput"
+            name="prompt"
+            rows="1"
+            maxlength="4000"
+            placeholder="Nhập câu hỏi của bạn..."
+            required
+          ></textarea>
+          <div class="composer-footer">
+            <p id="statusText" class="status-text">Ready</p>
+            <button id="sendButton" class="send-button" type="submit">Send</button>
+          </div>
+        </form>
+      </main>
+    </div>
+
+    <template id="messageTemplate">
+      <article class="message">
+        <div class="message-role"></div>
+        <div class="message-bubble"></div>
+      </article>
+    </template>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

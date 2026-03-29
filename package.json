@@ -1,0 +1,9 @@
+{
+  "name": "api-openrouter-chat-demo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Simple OpenRouter chat demo with a minimal frontend and backend.",
+  "scripts": {
+    "start": "node server.js"
+  }
+}
