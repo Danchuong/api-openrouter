@@ -22,9 +22,14 @@ form.addEventListener("submit", async (event) => {
   }
 
   addMessage("user", prompt);
+  const requestMessages = conversation.map((message) => ({
+    role: message.role,
+    content: message.content,
+  }));
   promptInput.value = "";
   resizeTextarea();
-  setBusyState(true, "Thinking...");
+  setBusyState(true, "Streaming...");
+  const assistantMessage = addMessage("assistant", "");
 
   try {
     const response = await fetch("/api/chat", {
@@ -33,20 +38,26 @@ form.addEventListener("submit", async (event) => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        messages: conversation,
+        messages: requestMessages,
       }),
     });
 
-    const payload = await response.json();
-
     if (!response.ok) {
+      const payload = await response.json();
       throw new Error(payload.error || "Request failed.");
     }
 
-    addMessage("assistant", payload.reply);
+    await readChatStream(response, assistantMessage);
+
+    if (!assistantMessage.content.trim()) {
+      assistantMessage.content = "Error: Empty response from model.";
+      renderConversation();
+    }
+
     setBusyState(false, "Ready");
   } catch (error) {
-    addMessage("assistant", `Error: ${error.message}`);
+    assistantMessage.content = `Error: ${error.message}`;
+    renderConversation();
     setBusyState(false, "Request failed");
   }
 });
@@ -78,8 +89,10 @@ async function loadConfig() {
 }
 
 function addMessage(role, content) {
-  conversation.push({ role, content });
+  const message = { role, content };
+  conversation.push(message);
   renderConversation();
+  return message;
 }
 
 function renderConversation() {
@@ -124,4 +137,83 @@ function setBusyState(isBusy, text) {
 function resizeTextarea() {
   promptInput.style.height = "auto";
   promptInput.style.height = `${Math.min(promptInput.scrollHeight, 240)}px`;
+}
+
+async function readChatStream(response, assistantMessage) {
+  if (!response.body) {
+    throw new Error("Streaming is not supported in this browser.");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let doneReceived = false;
+
+  while (true) {
+    const { value, done } = await reader.read();
+
+    if (done) {
+      break;
+    }
+
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() || "";
+
+    for (const part of parts) {
+      const event = parseSseEvent(part);
+
+      if (!event) {
+        continue;
+      }
+
+      if (event.type === "delta") {
+        assistantMessage.content += event.payload.content || "";
+        renderConversation();
+        statusText.textContent = "Streaming...";
+      }
+
+      if (event.type === "error") {
+        throw new Error(event.payload.error || "Streaming request failed.");
+      }
+
+      if (event.type === "done") {
+        doneReceived = true;
+      }
+    }
+  }
+
+  if (!doneReceived && !assistantMessage.content.trim()) {
+    throw new Error("Stream ended before any content was received.");
+  }
+}
+
+function parseSseEvent(chunk) {
+  const lines = chunk.split("\n");
+  let type = "message";
+  const data = [];
+
+  for (const line of lines) {
+    if (line.startsWith("event:")) {
+      type = line.slice(6).trim();
+      continue;
+    }
+
+    if (line.startsWith("data:")) {
+      data.push(line.slice(5).trim());
+    }
+  }
+
+  if (data.length === 0) {
+    return null;
+  }
+
+  try {
+    return {
+      type,
+      payload: JSON.parse(data.join("\n")),
+    };
+  } catch {
+    return null;
+  }
 }

@@ -96,19 +96,20 @@ async function handleChatRequest(req, res) {
     body: JSON.stringify({
       model: OPENROUTER_MODEL,
       messages: sanitizedMessages,
+      stream: true,
     }),
   });
 
-  const upstreamText = await upstreamResponse.text();
-  let upstreamJson = null;
-
-  try {
-    upstreamJson = JSON.parse(upstreamText);
-  } catch {
-    upstreamJson = null;
-  }
-
   if (!upstreamResponse.ok) {
+    const upstreamText = await upstreamResponse.text();
+    let upstreamJson = null;
+
+    try {
+      upstreamJson = JSON.parse(upstreamText);
+    } catch {
+      upstreamJson = null;
+    }
+
     const message =
       upstreamJson?.error?.message ||
       upstreamJson?.message ||
@@ -121,18 +122,91 @@ async function handleChatRequest(req, res) {
     return;
   }
 
-  const reply = upstreamJson?.choices?.[0]?.message?.content;
-
-  if (typeof reply !== "string" || reply.length === 0) {
-    sendJson(res, 502, { error: "OpenRouter returned an empty response.", details: upstreamJson });
-    return;
-  }
-
-  sendJson(res, 200, {
-    reply,
-    usage: upstreamJson.usage || null,
-    model: upstreamJson.model || OPENROUTER_MODEL,
+  res.writeHead(200, {
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+    "Content-Type": "text/event-stream; charset=utf-8",
   });
+
+  let fullReply = "";
+  let finished = false;
+  let streamBuffer = "";
+
+  try {
+    for await (const rawChunk of upstreamResponse.body) {
+      streamBuffer += Buffer.from(rawChunk).toString("utf8");
+      const parts = streamBuffer.split("\n\n");
+      streamBuffer = parts.pop() || "";
+
+      for (const part of parts) {
+        const lines = part.split(/\r?\n/);
+
+        for (const line of lines) {
+          if (!line.startsWith("data:")) {
+            continue;
+          }
+
+          const data = line.slice(5).trim();
+
+          if (!data) {
+            continue;
+          }
+
+          if (data === "[DONE]") {
+            sendSseEvent(res, "done", {
+              reply: fullReply,
+              model: OPENROUTER_MODEL,
+            });
+            finished = true;
+            res.end();
+            return;
+          }
+
+          let parsed;
+
+          try {
+            parsed = JSON.parse(data);
+          } catch {
+            continue;
+          }
+
+          const delta = parsed?.choices?.[0]?.delta?.content;
+
+          if (typeof delta === "string" && delta.length > 0) {
+            fullReply += delta;
+            sendSseEvent(res, "delta", { content: delta });
+          }
+
+          const finalMessage = parsed?.choices?.[0]?.message?.content;
+
+          if (typeof finalMessage === "string" && finalMessage.length > 0 && !fullReply) {
+            fullReply = finalMessage;
+            sendSseEvent(res, "delta", { content: finalMessage });
+          }
+        }
+      }
+    }
+
+    sendSseEvent(res, "done", {
+      reply: fullReply,
+      model: OPENROUTER_MODEL,
+    });
+    finished = true;
+    res.end();
+  } catch (error) {
+    console.error(error);
+
+    if (!res.writableEnded) {
+      sendSseEvent(res, "error", {
+        error: "Streaming failed while reading OpenRouter response.",
+      });
+      res.end();
+    }
+  } finally {
+    if (!finished && !res.writableEnded) {
+      res.end();
+    }
+  }
 }
 
 async function readRequestBody(req) {
@@ -199,6 +273,11 @@ function sendJson(res, statusCode, payload) {
 function sendPlainText(res, statusCode, text) {
   res.writeHead(statusCode, { "Content-Type": "text/plain; charset=utf-8" });
   res.end(text);
+}
+
+function sendSseEvent(res, event, payload) {
+  res.write(`event: ${event}\n`);
+  res.write(`data: ${JSON.stringify(payload)}\n\n`);
 }
 
 function loadEnvFile() {

@@ -4,6 +4,7 @@ Chat UI tối giản để test model trên OpenRouter theo kiểu chatbot, vớ
 
 - Backend Node thuần giữ `OPENROUTER_API_KEY` trong server.
 - Frontend web đơn giản để chat trong một phiên.
+- Streaming phản hồi theo thời gian thực kiểu chatbot.
 - Model được đọc từ `.env`, nên bạn có thể đổi sau mà không phải sửa code UI.
 
 ## Cách dùng
@@ -34,4 +35,5 @@ OPENROUTER_SITE_NAME=OpenRouter Chat Demo
 
 - Nếu muốn đổi model, chỉ cần sửa `OPENROUTER_MODEL` trong `.env`.
 - UI hiện giữ lịch sử chat ở phía client cho một phiên mở tab.
+- Câu trả lời của assistant được stream dần từ backend về frontend.
 - Project không dùng dependency ngoài, nên không cần `npm install`.
